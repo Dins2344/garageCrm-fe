@@ -168,6 +168,9 @@ export type MyGarageStats = { connected: false } | {
   };
   sharing: { garages: number; members: Record<string, number>; invites: Record<string, number> };
   recentUsers: { email: string; name: string | null; createdAt: string; lastSeen: string | null; paid: boolean; granted: boolean; backup: boolean; bytes: number }[];
+  /** People who reached each step, and the last things people did (at: ms). Missing from a backend older than these. */
+  steps?: { signedUp: number; backup: number; vehicle: number; document: number; logged: number; saved30: number };
+  activity?: { email: string; name: string | null; action: 'added' | 'edited' | 'deleted' | 'joined'; tbl: string | null; count: number; at: number }[];
 };
 
 export const getMyGarageStats = async (): Promise<ApiItemResponse<MyGarageStats>> => {

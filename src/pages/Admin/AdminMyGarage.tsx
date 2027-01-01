@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { Activity, CloudUpload, Crown, Gift, PowerOff, Trash2, UserPlus, Users } from 'lucide-react';
+import { Activity, CloudUpload, Crown, Footprints, Gift, PowerOff, Trash2, UserPlus, Users } from 'lucide-react';
 import { getMyGarageStats, type MyGarageStats } from '../../services/apiServices/adminService';
 import StatCard from '../../components/StatCard';
 import { Card } from '../../components/Card';
@@ -16,6 +16,43 @@ const date = (d: string | null) => (d ? formatDate(d, DEFAULT_LOCALE, { day: 'nu
 const size = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GB` : `${(bytes / 1024 ** 2).toFixed(1)} MB`);
 const words = (s: string) => s.replace(/^SUBSCRIPTION_STATE_/, '').replace(/_/g, ' ').toLowerCase();
 
+type Connected = Extract<MyGarageStats, { connected: true }>;
+type Steps = NonNullable<Connected['steps']>;
+type ActivityLine = NonNullable<Connected['activity']>[number];
+
+const STEPS: [keyof Steps, string][] = [
+  ['signedUp', 'Signed up'],
+  ['backup', 'Turned on backup'],
+  ['vehicle', 'Added a vehicle'],
+  ['document', 'Added a document'],
+  ['logged', 'Logged fuel, service or expense'],
+  ['saved30', 'Saved something in 30 days'],
+];
+
+const RECORD: Record<string, [one: string, many: string]> = {
+  garages: ['a garage', 'garages'],
+  vehicles: ['a vehicle', 'vehicles'],
+  documents: ['a document', 'documents'],
+  service_records: ['a service entry', 'service entries'],
+  fuel_logs: ['a fuel log', 'fuel logs'],
+  expenses: ['an expense', 'expenses'],
+};
+
+const did = ({ action, tbl, count }: ActivityLine) => {
+  if (!tbl) return 'joined MyGarage';
+  const [one, many] = RECORD[tbl] ?? ['a record', 'records'];
+  return `${action} ${count === 1 ? one : `${n(count)} ${many}`}`;
+};
+
+/** "2 minutes ago" within a day, then the date and time. */
+const when = (at: number) => {
+  const minutes = Math.floor((Date.now() - at) / 60_000);
+  if (minutes < 1) return 'Just now';
+  if (minutes >= 24 * 60) return formatDate(at, DEFAULT_LOCALE, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const ago = new Intl.RelativeTimeFormat(DEFAULT_LOCALE.locale);
+  return minutes < 60 ? ago.format(-minutes, 'minute') : ago.format(-Math.floor(minutes / 60), 'hour');
+};
+
 /** Label and value rows inside a card. */
 function Facts({ rows }: { rows: [string, ReactNode][] }) {
   return (
@@ -27,6 +64,58 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
         </div>
       ))}
     </dl>
+  );
+}
+
+function StepsCard({ steps }: { steps: Steps }) {
+  return (
+    <Card title="How far people get" icon={Footprints}>
+      <ul className="space-y-4">
+        {STEPS.map(([key, label]) => {
+          const share = steps.signedUp ? Math.round((steps[key] / steps.signedUp) * 100) : 0;
+          return (
+            <li key={key}>
+              <div className="flex items-baseline gap-3 text-sm">
+                <span className="flex-1 text-gray-700">{label}</span>
+                <span className="tabular font-bold text-gray-900">{n(steps[key])}</span>
+                <span className="tabular w-10 text-right text-xs text-gray-600">{share}%</span>
+              </div>
+              <div className="mt-1.5 h-2 bg-bone-200" aria-hidden="true">
+                <div className="h-2 bg-primary-500" style={{ width: `${share}%` }} />
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      {steps.signedUp > steps.backup && (
+        <p className="mt-5 text-xs text-gray-600">
+          Accounts without backup: {n(steps.signedUp - steps.backup)}. What they do after signing up cannot be seen, so they may be using the app well.
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function ActivityCard({ lines }: { lines: ActivityLine[] }) {
+  return (
+    <Card title="Recent activity" icon={Activity}>
+      {lines.length === 0 ? (
+        <EmptyState icon={Activity} title="No activity yet" />
+      ) : (
+        <ul aria-label="Recent activity" className="divide-y divide-bone-200">
+          {lines.map(line => (
+            <li key={`${line.email}-${line.at}-${line.action}-${line.tbl}`} className="flex items-baseline justify-between gap-4 py-2.5 first:pt-0">
+              <div className="min-w-0 text-sm">
+                <p className="text-gray-700"><span className="font-bold text-gray-900">{line.name || 'No name'}</span> {did(line)}</p>
+                <p className="truncate text-xs text-gray-600">{line.email}</p>
+              </div>
+              <span className="shrink-0 text-xs text-gray-600">{when(line.at)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="mt-3 text-xs text-gray-600">People with backup on, and sign-ups. Changes made offline appear once the phone syncs.</p>
+    </Card>
   );
 }
 
@@ -60,6 +149,13 @@ export default function AdminMyGarage() {
         <StatCard title="Paying for Plus" value={n(plus.paying)} icon={Crown} colorClass="orange" sub={`${n(plus.granted)} on invite days`} />
         <StatCard title="Deleted accounts" value={n(a.deleted)} icon={Trash2} colorClass="red" sub={`${n(a.deleted30)} in 30 days`} />
       </div>
+
+      {stats.steps && stats.activity && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <StepsCard steps={stats.steps} />
+          <ActivityCard lines={stats.activity} />
+        </div>
+      )}
 
       <Card title="Sign-ups and deletions, last 30 days (India time)">
         <ResponsiveContainer width="100%" height={240}>
